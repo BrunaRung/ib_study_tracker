@@ -206,6 +206,7 @@
     <div class="top-actions">
       <span class="subtitle" id="sync-status" style="display:none"></span>
       <button class="top-btn" id="btn-logout" style="display:none"></button>
+      <button class="top-btn strong" id="btn-settings" title="Escolher disciplinas">⚙ Definições</button>
       <button class="top-btn" id="btn-import" title="Carregar um backup .json">⬆ Importar</button>
       <button class="top-btn strong" id="btn-export" title="Descarregar um backup .json">⬇ Backup</button>
     </div>
@@ -282,13 +283,12 @@
 <div class="modal-overlay" id="auth-overlay" style="background:var(--bg);z-index:500">
   <form class="modal" id="auth-form" style="max-width:360px" autocomplete="on">
     <h2 style="font-family:'DM Serif Display',serif;font-weight:400;font-size:24px;margin-bottom:4px">IB Tracker</h2>
-    <p style="font-size:13px;color:var(--text2);margin-bottom:16px">Entra ou cria conta para guardar o teu progresso na cloud.</p>
+    <p style="font-size:13px;color:var(--text2);margin-bottom:16px">Entra com a conta que te foi atribuída.</p>
     <div class="modal-section"><label class="lbl">Email</label><input class="add-input" id="auth-email" type="email" autocomplete="username" required style="width:100%"></div>
-    <div class="modal-section"><label class="lbl">Password (mín. 6)</label><input class="add-input" id="auth-pass" type="password" autocomplete="current-password" minlength="6" required style="width:100%"></div>
+    <div class="modal-section"><label class="lbl">Password</label><input class="add-input" id="auth-pass" type="password" autocomplete="current-password" required style="width:100%"></div>
     <div id="auth-msg" style="font-size:12px;color:#B03020;min-height:18px;margin-bottom:8px"></div>
     <div style="display:flex;gap:8px">
       <button type="submit" class="top-btn strong" id="auth-login" style="background:var(--text);flex:1;padding:9px">Entrar</button>
-      <button type="button" class="top-btn" id="auth-signup" style="background:transparent;color:var(--text);border-color:var(--border);flex:1;padding:9px">Criar conta</button>
     </div>
   </form>
 </div>
@@ -388,11 +388,42 @@ const DEFAULT_SUBJECTS = [
 // ═════════════════════════════════════════════════════════════════════════════
 let KEY = 'ib-tracker-v3';
 const clone = o => JSON.parse(JSON.stringify(o));
-const defaultState = () => ({ v: 3, subjects: clone(DEFAULT_SUBJECTS), progress: {}, cal: {}, lastExport: null });
+const defaultState = () => ({ v: 3, subjects: [], progress: {}, cal: {}, lastExport: null });
+
+// ── Catálogo IB (por grupo). id = cat; níveis por defeito SL/HL ──
+const IB_GROUPS = [
+  { name: 'Grupo 1 · Língua e Literatura', color: '#B03020', subs: [
+    ['port_a', 'Portuguese A', '📖'], ['eng_a_lit', 'English A: Literature', '📕'], ['eng_a_ll', 'English A: Language & Literature', '📘'],
+    ['spa_a', 'Spanish A', '📗'], ['fre_a', 'French A', '📙'], ['ger_a', 'German A', '📓'], ['other_a', 'Other Language A', '📔']] },
+  { name: 'Grupo 2 · Aquisição de Línguas', color: '#B08020', subs: [
+    ['eng_b', 'English B', '🇬🇧'], ['port_b', 'Portuguese B', '🇵🇹'], ['spa_b', 'Spanish B', '🇪🇸'], ['fre_b', 'French B', '🇫🇷'],
+    ['ger_b', 'German B', '🇩🇪'], ['ita_b', 'Italian B', '🇮🇹'], ['man_b', 'Mandarin B', '🇨🇳'], ['other_b', 'Other Language B', '🗣️'],
+    ['ab_initio', 'Language ab initio', '🔤', ['SL']]] },
+  { name: 'Grupo 3 · Indivíduos e Sociedades', color: '#B84E68', subs: [
+    ['psych', 'Psychology', '🧠'], ['bm', 'Business Management', '💼'], ['econ', 'Economics', '📈'], ['geo', 'Geography', '🌍'],
+    ['hist', 'History', '🏛️'], ['gp', 'Global Politics', '🗳️'], ['phil', 'Philosophy', '💭'], ['anthro', 'Social & Cultural Anthropology', '🧑‍🤝‍🧑'],
+    ['digsoc', 'Digital Society', '🌐'], ['wr', 'World Religions', '🕊️', ['SL']]] },
+  { name: 'Grupo 4 · Ciências', color: '#6B63C4', subs: [
+    ['physics', 'Physics', '⚛️'], ['chem', 'Chemistry', '🧪'], ['bio', 'Biology', '🧬'], ['cs', 'Computer Science', '💻'],
+    ['ess', 'Environmental Systems & Societies', '🌱'], ['dt', 'Design Technology', '🛠️'], ['sehs', 'Sports, Exercise & Health Science', '🏃']] },
+  { name: 'Grupo 5 · Matemática', color: '#5A5A5A', subs: [
+    ['math_aa', 'Math AA', '📐'], ['math_ai', 'Math AI', '📊']] },
+  { name: 'Grupo 6 · Artes', color: '#2E8B7A', subs: [
+    ['va', 'Visual Arts', '🎨'], ['music', 'Music', '🎵'], ['theatre', 'Theatre', '🎭'], ['film', 'Film', '🎬'], ['dance', 'Dance', '💃']] },
+];
+const CATALOG = {};
+IB_GROUPS.forEach(g => g.subs.forEach(([id, name, emoji, levels]) => { CATALOG[id] = { id, name, emoji, color: g.color, levels: levels || ['SL', 'HL'] }; }));
+// disciplinas com conteúdo de exemplo (só no nível indicado)
+const PRESETS = { 'port_a:SL': 'port', 'eng_b:HL': 'eng', 'psych:SL': 'psych', 'cs:HL': 'cs', 'physics:SL': 'physics', 'math_aa:HL': 'math' };
+const LEGACY_TAG = { port: ['port_a', 'SL'], eng: ['eng_b', 'HL'], psych: ['psych', 'SL'], cs: ['cs', 'HL'], physics: ['physics', 'SL'], math: ['math_aa', 'HL'] };
+function tagSubjects(st) {
+  st.subjects.forEach(s => { if (!s.cat && LEGACY_TAG[s.id]) { s.cat = LEGACY_TAG[s.id][0]; s.level = LEGACY_TAG[s.id][1]; } });
+  return st;
+}
 
 // formato antigo (v2): checks por índice + customSubs/customName
 function migrateV2(d) {
-  const s = defaultState();
+  const s = defaultState(); s.subjects = clone(DEFAULT_SUBJECTS);
   s.cal = d.cal || {};
   const old = d.topics || {};
   s.subjects.forEach(subj => subj.groups.forEach(g => g.topics.forEach(t => {
@@ -406,8 +437,8 @@ function migrateV2(d) {
   return s;
 }
 function normalize(d) {
-  if (d && d.v === 3 && Array.isArray(d.subjects)) { d.progress = d.progress || {}; d.cal = d.cal || {}; return d; }
-  if (d && (d.topics || d.cal)) return migrateV2(d);
+  if (d && d.v === 3 && Array.isArray(d.subjects)) { d.progress = d.progress || {}; d.cal = d.cal || {}; return tagSubjects(d); }
+  if (d && (d.topics || d.cal)) return tagSubjects(migrateV2(d));
   throw new Error('formato inválido');
 }
 function load() {
@@ -455,28 +486,25 @@ async function startSession(user) {
   cloudUser = user; KEY = 'ib-tracker-v3-' + user.id;
   $('auth-overlay').classList.remove('open');
   $('btn-logout').style.display = ''; $('btn-logout').textContent = 'Sair (' + (user.email || '').split('@')[0] + ')';
-  // primeira vez neste browser: aproveita os dados locais antigos, se existirem
-  let local = null; try { const r = localStorage.getItem(KEY) || localStorage.getItem('ib-tracker-v3'); if (r) local = normalize(JSON.parse(r)); } catch (e) {}
+  let local = null; try { const r = localStorage.getItem(KEY); if (r) local = normalize(JSON.parse(r)); } catch (e) {}
   state = local || defaultState();
   lastRemote = null; setSync('☁ a sincronizar…');
   await pullRemote(true);
   refresh();
+  if (!state.subjects.length) openSettings();
 }
 function authMsg(t) { $('auth-msg').textContent = t || ''; }
 function authErr(e) {
   const m = (e && e.message) || '';
   if (/Invalid login/i.test(m)) return 'Email ou password errados.';
-  if (/already registered/i.test(m)) return 'Esse email já tem conta — clica em Entrar.';
-  if (/at least 6/i.test(m) || /weak/i.test(m)) return 'Password demasiado curta (mín. 6).';
   if (/not confirmed/i.test(m)) return 'Confirma primeiro o email.';
   return m || 'Erro desconhecido.';
 }
-async function authSubmit(signup) {
+async function authSubmit() {
   authMsg(''); const email = $('auth-email').value.trim(), password = $('auth-pass').value;
-  if (!email || password.length < 6) return authMsg('Email e password (mín. 6) são obrigatórios.');
-  const r = signup ? await sb.auth.signUp({ email, password }) : await sb.auth.signInWithPassword({ email, password });
+  if (!email || !password) return authMsg('Preenche o email e a password.');
+  const r = await sb.auth.signInWithPassword({ email, password });
   if (r.error) return authMsg(authErr(r.error));
-  if (!r.data.session) return authMsg('Conta criada — confirma o email e depois clica em Entrar.');
   startSession(r.data.session.user);
 }
 async function logout() {
@@ -486,8 +514,7 @@ async function logout() {
 }
 async function initCloud() {
   if (!sb) return;
-  $('auth-form').addEventListener('submit', e => { e.preventDefault(); authSubmit(false); });
-  $('auth-signup').addEventListener('click', () => authSubmit(true));
+  $('auth-form').addEventListener('submit', e => { e.preventDefault(); authSubmit(); });
   $('btn-logout').addEventListener('click', logout);
   document.addEventListener('visibilitychange', () => { if (document.hidden) pushNow(); else pullRemote(false); });
   window.addEventListener('pagehide', pushNow);
@@ -592,7 +619,7 @@ function renderOverview() {
       h('div', { class: 'status-row' }, seg('var(--green)', st.g), seg('#F0A500', st.a), seg('#C0392B', st.r), seg('var(--border)', st.n || (st.topics ? 0 : 1))),
       h('div', { class: 'meta' }, `${st.done}/${st.total} subtópicos · ${st.g} sei / ${st.a} a estudar / ${st.r} não sei`)));
   });
-  if (!state.subjects.length) g.append(h('p', { class: 'empty' }, 'Sem disciplinas. Vai a Tópicos → Gerir conteúdo.'));
+  if (!state.subjects.length) g.append(h('p', { class: 'empty' }, 'Ainda não escolheste disciplinas.'), h('button', { class: 'btn btn-primary', onclick: openSettings }, '⚙ Escolher disciplinas'));
   const box = $('backup-box'); box.innerHTML = '';
   const days = state.lastExport ? Math.floor((Date.now() - state.lastExport) / 864e5) : null;
   box.classList.toggle('warn', days === null || days >= 7);
@@ -715,7 +742,7 @@ function renderTopics() {
     manage && h('span', { class: 'hint' }, 'Edita os nomes diretamente. Os checks mantêm-se ao renomear ou reordenar.')));
   const list = activeSubject === 'all' ? state.subjects : state.subjects.filter(s => s.id === activeSubject);
   list.forEach(s => c.append(manage ? renderSubjectManage(s) : renderSubjectView(s)));
-  if (!list.length) c.append(h('p', { class: 'empty' }, 'Sem disciplinas. Carrega em "Gerir conteúdo" → "+ Nova disciplina".'));
+  if (!list.length) c.append(h('p', { class: 'empty' }, 'Ainda não escolheste disciplinas.'), h('button', { class: 'btn btn-primary', onclick: openSettings }, '⚙ Escolher disciplinas'));
   if (pendingFocus) { const el = c.querySelector(`[data-focus="${pendingFocus}"]`); if (el) el.focus(); pendingFocus = null; }
 }
 
@@ -725,7 +752,7 @@ function renderTopics() {
 const field = (label, input) => h('div', { class: 'modal-section' }, h('label', { class: 'lbl' }, label), input);
 function closeForm() { $('form-overlay').classList.remove('open'); }
 function showForm(title, fields, onSave) {
-  const m = $('form-modal'); m.innerHTML = '';
+  const m = $('form-modal'); m.innerHTML = ''; m.removeAttribute('style');
   m.append(h('h3', {}, title), ...fields, h('div', { class: 'modal-actions' },
     h('button', { class: 'btn btn-primary', onclick: () => { if (onSave() !== false) closeForm(); } }, 'Guardar'),
     h('button', { class: 'btn btn-ghost', onclick: closeForm }, 'Cancelar')));
@@ -745,6 +772,51 @@ function openSubjectModal(s) {
     save(); refresh();
   });
   name.focus();
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// DEFINIÇÕES — escolher disciplinas (por grupo IB) e nível
+// ═════════════════════════════════════════════════════════════════════════════
+function openSettings() {
+  const have = {}; state.subjects.forEach(s => { if (s.cat) have[s.cat] = s; });
+  const rows = {};
+  const body = IB_GROUPS.map(g => h('div', { style: 'margin-bottom:14px' },
+    h('div', { class: 'modal-group-label', style: 'padding-left:0' }, g.name),
+    ...g.subs.map(([id]) => {
+      const c = CATALOG[id], cur = have[id];
+      const cb = h('input', { type: 'checkbox' }); cb.checked = !!cur;
+      const sel = h('select', { class: 'field', style: 'width:72px;padding:4px 6px' }, ...c.levels.map(l => h('option', { value: l }, l)));
+      sel.value = cur && cur.level && c.levels.includes(cur.level) ? cur.level : c.levels[c.levels.length - 1];
+      sel.disabled = !cb.checked; cb.addEventListener('change', () => { sel.disabled = !cb.checked; });
+      rows[id] = { cb, sel };
+      return h('label', { style: 'display:flex;align-items:center;gap:10px;padding:5px 2px;font-size:13px;cursor:pointer' },
+        cb, h('span', { style: 'flex:1' }, c.emoji + ' ' + c.name), sel);
+    })));
+  showForm('Definições · As minhas disciplinas', [
+    h('p', { style: 'font-size:12px;color:var(--text2);margin:4px 0 12px' }, 'Escolhe as disciplinas e o nível (SL/HL). Depois adiciona os tópicos em Tópicos → Gerir conteúdo.'), ...body], () => {
+    const remove = [], add = [], change = [];
+    Object.keys(rows).forEach(id => {
+      const { cb, sel } = rows[id], cur = have[id];
+      if (cb.checked && !cur) add.push([id, sel.value]);
+      else if (cb.checked && cur && cur.level !== sel.value) change.push([cur, sel.value]);
+      else if (!cb.checked && cur) remove.push(cur);
+    });
+    if (remove.length && !confirm('Remover ' + remove.map(s => s.name).join(', ') + '? Apaga os tópicos e o progresso.')) return false;
+    remove.forEach(s => { allTopics(s).forEach(t => purgeTopic(t.id)); state.subjects = state.subjects.filter(x => x !== s); });
+    change.forEach(([s, lv]) => { s.level = lv; s.name = CATALOG[s.cat].name + ' ' + lv; });
+    add.forEach(([id, lv]) => {
+      const c = CATALOG[id], pid = PRESETS[id + ':' + lv], name = c.name + ' ' + lv;
+      if (pid && confirm('Carregar os tópicos de exemplo para ' + name + '?\n(OK = sim · Cancelar = começar vazio)')) {
+        const ns = clone(DEFAULT_SUBJECTS.find(x => x.id === pid)); ns.cat = id; ns.level = lv; ns.name = name; state.subjects.push(ns);
+      } else state.subjects.push({ id: id, cat: id, level: lv, name, emoji: c.emoji, color: c.color, groups: [{ id: uid('g'), name: '', topics: [] }] });
+    });
+    // ordem: pela ordem do catálogo, depois as personalizadas
+    const ord = Object.keys(CATALOG);
+    state.subjects.sort((a, b) => (a.cat ? ord.indexOf(a.cat) : 999) - (b.cat ? ord.indexOf(b.cat) : 999));
+    save(); refresh();
+    toast('Definições guardadas ✓');
+  });
+  const m = $('form-modal'); m.style.width = '520px';
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -851,6 +923,7 @@ function importData() {
 // INIT
 // ═════════════════════════════════════════════════════════════════════════════
 document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => showView(b.dataset.view)));
+$('btn-settings').addEventListener('click', openSettings);
 $('btn-import').addEventListener('click', importData);
 $('btn-export').addEventListener('click', exportData);
 $('cal-prev').addEventListener('click', () => calNav(-1));
