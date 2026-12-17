@@ -204,6 +204,8 @@
     </div>
     <span class="subtitle" id="today-label"></span>
     <div class="top-actions">
+      <span class="subtitle" id="sync-status" style="display:none"></span>
+      <button class="top-btn" id="btn-logout" style="display:none"></button>
       <button class="top-btn" id="btn-import" title="Carregar um backup .json">⬆ Importar</button>
       <button class="top-btn strong" id="btn-export" title="Descarregar um backup .json">⬇ Backup</button>
     </div>
@@ -277,6 +279,21 @@
 
 <div class="toast" id="toast"></div>
 
+<div class="modal-overlay" id="auth-overlay" style="background:var(--bg);z-index:500">
+  <form class="modal" id="auth-form" style="max-width:360px" autocomplete="on">
+    <h2 style="font-family:'DM Serif Display',serif;font-weight:400;font-size:24px;margin-bottom:4px">IB Tracker</h2>
+    <p style="font-size:13px;color:var(--text2);margin-bottom:16px">Entra ou cria conta para guardar o teu progresso na cloud.</p>
+    <div class="modal-section"><label class="lbl">Email</label><input class="add-input" id="auth-email" type="email" autocomplete="username" required style="width:100%"></div>
+    <div class="modal-section"><label class="lbl">Password (mín. 6)</label><input class="add-input" id="auth-pass" type="password" autocomplete="current-password" minlength="6" required style="width:100%"></div>
+    <div id="auth-msg" style="font-size:12px;color:#B03020;min-height:18px;margin-bottom:8px"></div>
+    <div style="display:flex;gap:8px">
+      <button type="submit" class="top-btn strong" id="auth-login" style="background:var(--text);flex:1;padding:9px">Entrar</button>
+      <button type="button" class="top-btn" id="auth-signup" style="background:transparent;color:var(--text);border-color:var(--border);flex:1;padding:9px">Criar conta</button>
+    </div>
+  </form>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script>
 // ═════════════════════════════════════════════════════════════════════════════
 // DEFAULT CONTENT  (ids dos subtópicos são estáveis: <topicId>_<n>)
@@ -369,7 +386,7 @@ const DEFAULT_SUBJECTS = [
 // state = { v:3, subjects:[{id,name,color,emoji,groups:[{id,name,topics:[{id,name,subs:[{id,name}]}]}]}],
 //           progress:{[topicId]:{status,checked:{[subId]:true}}}, cal:{[YYYY-MM-DD]:{topics,notes,events}}, lastExport }
 // ═════════════════════════════════════════════════════════════════════════════
-const KEY = 'ib-tracker-v3';
+let KEY = 'ib-tracker-v3';
 const clone = o => JSON.parse(JSON.stringify(o));
 const defaultState = () => ({ v: 3, subjects: clone(DEFAULT_SUBJECTS), progress: {}, cal: {}, lastExport: null });
 
@@ -401,6 +418,81 @@ let state = load();
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(state)); }
   catch (e) { toast('Não consegui guardar no browser — faz um backup.'); }
+  schedulePush();
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// CLOUD (Supabase) — se SB_URL/SB_KEY estiverem vazios, a app funciona só local
+// ═════════════════════════════════════════════════════════════════════════════
+const SB_URL = 'https://uwlrkyxuyehggyvrbyle.supabase.co';
+const SB_KEY = 'sb_publishable_g6jlcWU9oDgrij1WPDjBig_ZidrHzbj';
+const sb = (SB_URL && SB_KEY && window.supabase) ? window.supabase.createClient(SB_URL, SB_KEY) : null;
+let cloudUser = null, pushTimer = null, dirty = false, lastRemote = null;
+function setSync(t) { const el = $('sync-status'); if (el) { el.style.display = sb && cloudUser ? '' : 'none'; el.textContent = t; } }
+function schedulePush() {
+  if (!sb || !cloudUser) return;
+  dirty = true; setSync('☁ a guardar…');
+  clearTimeout(pushTimer); pushTimer = setTimeout(pushNow, 800);
+}
+async function pushNow() {
+  if (!sb || !cloudUser || !dirty) return;
+  clearTimeout(pushTimer);
+  const now = new Date().toISOString();
+  const { error } = await sb.from('user_data').upsert({ user_id: cloudUser.id, data: state, updated_at: now });
+  if (error) { setSync('⚠ sem ligação'); pushTimer = setTimeout(pushNow, 5000); return; }
+  dirty = false; lastRemote = now; setSync('☁ guardado');
+}
+async function pullRemote(force) {
+  if (!sb || !cloudUser || (dirty && !force)) return;
+  const { data, error } = await sb.from('user_data').select('data,updated_at').eq('user_id', cloudUser.id).maybeSingle();
+  if (error) { setSync('⚠ sem ligação'); return; }
+  if (!data) { dirty = true; await pushNow(); return; }   // conta nova: sobe o que há localmente
+  if (data.updated_at === lastRemote) { setSync('☁ guardado'); return; }
+  try { state = normalize(data.data); lastRemote = data.updated_at; localStorage.setItem(KEY, JSON.stringify(state)); refresh(); setSync('☁ guardado'); }
+  catch (e) { setSync('⚠ dados inválidos'); }
+}
+async function startSession(user) {
+  cloudUser = user; KEY = 'ib-tracker-v3-' + user.id;
+  $('auth-overlay').classList.remove('open');
+  $('btn-logout').style.display = ''; $('btn-logout').textContent = 'Sair (' + (user.email || '').split('@')[0] + ')';
+  // primeira vez neste browser: aproveita os dados locais antigos, se existirem
+  let local = null; try { const r = localStorage.getItem(KEY) || localStorage.getItem('ib-tracker-v3'); if (r) local = normalize(JSON.parse(r)); } catch (e) {}
+  state = local || defaultState();
+  lastRemote = null; setSync('☁ a sincronizar…');
+  await pullRemote(true);
+  refresh();
+}
+function authMsg(t) { $('auth-msg').textContent = t || ''; }
+function authErr(e) {
+  const m = (e && e.message) || '';
+  if (/Invalid login/i.test(m)) return 'Email ou password errados.';
+  if (/already registered/i.test(m)) return 'Esse email já tem conta — clica em Entrar.';
+  if (/at least 6/i.test(m) || /weak/i.test(m)) return 'Password demasiado curta (mín. 6).';
+  if (/not confirmed/i.test(m)) return 'Confirma primeiro o email.';
+  return m || 'Erro desconhecido.';
+}
+async function authSubmit(signup) {
+  authMsg(''); const email = $('auth-email').value.trim(), password = $('auth-pass').value;
+  if (!email || password.length < 6) return authMsg('Email e password (mín. 6) são obrigatórios.');
+  const r = signup ? await sb.auth.signUp({ email, password }) : await sb.auth.signInWithPassword({ email, password });
+  if (r.error) return authMsg(authErr(r.error));
+  if (!r.data.session) return authMsg('Conta criada — confirma o email e depois clica em Entrar.');
+  startSession(r.data.session.user);
+}
+async function logout() {
+  await pushNow(); await sb.auth.signOut();
+  try { localStorage.removeItem(KEY); } catch (e) {}
+  location.reload();
+}
+async function initCloud() {
+  if (!sb) return;
+  $('auth-form').addEventListener('submit', e => { e.preventDefault(); authSubmit(false); });
+  $('auth-signup').addEventListener('click', () => authSubmit(true));
+  $('btn-logout').addEventListener('click', logout);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) pushNow(); else pullRemote(false); });
+  window.addEventListener('pagehide', pushNow);
+  const { data } = await sb.auth.getSession();
+  if (data.session) startSession(data.session.user); else $('auth-overlay').classList.add('open');
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -773,6 +865,7 @@ $('form-overlay').addEventListener('click', e => { if (e.target === $('form-over
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeDay(); closeForm(); } });
 $('today-label').textContent = TODAY.toLocaleDateString('pt-PT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 refresh();
+initCloud();
 </script>
 </body>
 </html>
