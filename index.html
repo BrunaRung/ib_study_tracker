@@ -167,6 +167,12 @@
   .event-tag button { background:none; border:none; cursor:pointer; color:var(--amber); font-size:14px; line-height:1; margin-left:auto; opacity:.6; }
   .event-tag button:hover { opacity:1; }
 
+  .lvl { display:flex; gap:6px; }
+  .lvl-btn { min-width:46px; padding:5px 0; border-radius:999px; border:1px solid var(--border); background:var(--surface); color:var(--text2); font:500 12px 'DM Mono',monospace; cursor:pointer; transition:all .15s; }
+  .lvl-btn:hover { border-color:var(--text3); color:var(--text); }
+  .lvl-btn.on { background:var(--text); border-color:var(--text); color:#fff; }
+  .subj-row { display:flex; align-items:center; gap:10px; padding:7px 10px; border-radius:8px; font-size:13px; }
+  .subj-row.sel { background:var(--surface2); }
   .toast { position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:var(--text); color:#fff; padding:10px 20px; border-radius:8px; font-size:13px; z-index:999; opacity:0; transition:opacity .3s; pointer-events:none; }
   .toast.show { opacity:1; }
 
@@ -393,12 +399,9 @@ const defaultState = () => ({ v: 3, subjects: [], progress: {}, cal: {}, lastExp
 // ── Catálogo IB (por grupo). id = cat; níveis por defeito SL/HL ──
 const IB_GROUPS = [
   { name: 'Grupo 1 · Língua e Literatura', color: '#B03020', subs: [
-    ['port_a', 'Portuguese A', '📖'], ['eng_a_lit', 'English A: Literature', '📕'], ['eng_a_ll', 'English A: Language & Literature', '📘'],
-    ['spa_a', 'Spanish A', '📗'], ['fre_a', 'French A', '📙'], ['ger_a', 'German A', '📓'], ['other_a', 'Other Language A', '📔']] },
+    ['port_a', 'Portuguese A', '📖'], ['eng_a', 'English A', '📕']] },
   { name: 'Grupo 2 · Aquisição de Línguas', color: '#B08020', subs: [
-    ['eng_b', 'English B', '🇬🇧'], ['port_b', 'Portuguese B', '🇵🇹'], ['spa_b', 'Spanish B', '🇪🇸'], ['fre_b', 'French B', '🇫🇷'],
-    ['ger_b', 'German B', '🇩🇪'], ['ita_b', 'Italian B', '🇮🇹'], ['man_b', 'Mandarin B', '🇨🇳'], ['other_b', 'Other Language B', '🗣️'],
-    ['ab_initio', 'Language ab initio', '🔤', ['SL']]] },
+    ['eng_b', 'English B', '🇬🇧'], ['port_b', 'Portuguese B', '🇵🇹']] },
   { name: 'Grupo 3 · Indivíduos e Sociedades', color: '#B84E68', subs: [
     ['psych', 'Psychology', '🧠'], ['bm', 'Business Management', '💼'], ['econ', 'Economics', '📈'], ['geo', 'Geography', '🌍'],
     ['hist', 'History', '🏛️'], ['gp', 'Global Politics', '🗳️'], ['phil', 'Philosophy', '💭'], ['anthro', 'Social & Cultural Anthropology', '🧑‍🤝‍🧑'],
@@ -456,6 +459,7 @@ function save() {
 // CLOUD (Supabase) — se SB_URL/SB_KEY estiverem vazios, a app funciona só local
 // ═════════════════════════════════════════════════════════════════════════════
 const SB_URL = 'https://uwlrkyxuyehggyvrbyle.supabase.co';
+const MAIN_EMAILS = ['main@ibtracker.app'];   // contas que começam com as disciplinas originais da Bruna (só na 1ª vez)
 const SB_KEY = 'sb_publishable_g6jlcWU9oDgrij1WPDjBig_ZidrHzbj';
 const sb = (SB_URL && SB_KEY && window.supabase) ? window.supabase.createClient(SB_URL, SB_KEY) : null;
 let cloudUser = null, pushTimer = null, dirty = false, lastRemote = null;
@@ -490,6 +494,12 @@ async function startSession(user) {
   state = local || defaultState();
   lastRemote = null; setSync('☁ a sincronizar…');
   await pullRemote(true);
+  if (!state.subjects.length && !state.seeded && MAIN_EMAILS.includes((user.email || '').toLowerCase())) {
+    state = defaultState(); state.seeded = true;
+    state.subjects = tagSubjects({ subjects: clone(DEFAULT_SUBJECTS) }).subjects;
+    state.subjects.forEach(s => { s.name = CATALOG[s.cat].name + ' ' + s.level; });
+    save();
+  }
   refresh();
   if (!state.subjects.length) openSettings();
 }
@@ -779,27 +789,29 @@ function openSubjectModal(s) {
 // ═════════════════════════════════════════════════════════════════════════════
 function openSettings() {
   const have = {}; state.subjects.forEach(s => { if (s.cat) have[s.cat] = s; });
-  const rows = {};
+  const pick = {}; Object.keys(CATALOG).forEach(id => { pick[id] = have[id] && CATALOG[id].levels.includes(have[id].level) ? have[id].level : null; });
   const body = IB_GROUPS.map(g => h('div', { style: 'margin-bottom:14px' },
-    h('div', { class: 'modal-group-label', style: 'padding-left:0' }, g.name),
+    h('div', { class: 'modal-group-label', style: 'padding-left:10px' }, g.name),
     ...g.subs.map(([id]) => {
-      const c = CATALOG[id], cur = have[id];
-      const cb = h('input', { type: 'checkbox' }); cb.checked = !!cur;
-      const sel = h('select', { class: 'field', style: 'width:72px;padding:4px 6px' }, ...c.levels.map(l => h('option', { value: l }, l)));
-      sel.value = cur && cur.level && c.levels.includes(cur.level) ? cur.level : c.levels[c.levels.length - 1];
-      sel.disabled = !cb.checked; cb.addEventListener('change', () => { sel.disabled = !cb.checked; });
-      rows[id] = { cb, sel };
-      return h('label', { style: 'display:flex;align-items:center;gap:10px;padding:5px 2px;font-size:13px;cursor:pointer' },
-        cb, h('span', { style: 'flex:1' }, c.emoji + ' ' + c.name), sel);
+      const c = CATALOG[id];
+      const row = h('div', { class: 'subj-row' });
+      const paint = () => {
+        row.className = 'subj-row' + (pick[id] ? ' sel' : '');
+        row.querySelectorAll('.lvl-btn').forEach(b => b.classList.toggle('on', b.dataset.l === pick[id]));
+      };
+      row.append(h('span', { style: 'flex:1' }, c.emoji + ' ' + c.name),
+        h('div', { class: 'lvl' }, ...c.levels.map(l => h('button', { type: 'button', class: 'lvl-btn', 'data-l': l,
+          onclick: () => { pick[id] = pick[id] === l ? null : l; paint(); } }, l))));
+      paint(); return row;
     })));
   showForm('Definições · As minhas disciplinas', [
-    h('p', { style: 'font-size:12px;color:var(--text2);margin:4px 0 12px' }, 'Escolhe as disciplinas e o nível (SL/HL). Depois adiciona os tópicos em Tópicos → Gerir conteúdo.'), ...body], () => {
+    h('p', { style: 'font-size:12px;color:var(--text2);margin:4px 0 12px' }, 'Escolhe SL ou HL em cada disciplina (clica outra vez para tirar). Depois adiciona os tópicos em Tópicos → Gerir conteúdo.'), ...body], () => {
     const remove = [], add = [], change = [];
-    Object.keys(rows).forEach(id => {
-      const { cb, sel } = rows[id], cur = have[id];
-      if (cb.checked && !cur) add.push([id, sel.value]);
-      else if (cb.checked && cur && cur.level !== sel.value) change.push([cur, sel.value]);
-      else if (!cb.checked && cur) remove.push(cur);
+    Object.keys(pick).forEach(id => {
+      const lv = pick[id], cur = have[id];
+      if (lv && !cur) add.push([id, lv]);
+      else if (lv && cur && cur.level !== lv) change.push([cur, lv]);
+      else if (!lv && cur) remove.push(cur);
     });
     if (remove.length && !confirm('Remover ' + remove.map(s => s.name).join(', ') + '? Apaga os tópicos e o progresso.')) return false;
     remove.forEach(s => { allTopics(s).forEach(t => purgeTopic(t.id)); state.subjects = state.subjects.filter(x => x !== s); });
@@ -810,13 +822,12 @@ function openSettings() {
         const ns = clone(DEFAULT_SUBJECTS.find(x => x.id === pid)); ns.cat = id; ns.level = lv; ns.name = name; state.subjects.push(ns);
       } else state.subjects.push({ id: id, cat: id, level: lv, name, emoji: c.emoji, color: c.color, groups: [{ id: uid('g'), name: '', topics: [] }] });
     });
-    // ordem: pela ordem do catálogo, depois as personalizadas
     const ord = Object.keys(CATALOG);
     state.subjects.sort((a, b) => (a.cat ? ord.indexOf(a.cat) : 999) - (b.cat ? ord.indexOf(b.cat) : 999));
     save(); refresh();
     toast('Definições guardadas ✓');
   });
-  const m = $('form-modal'); m.style.width = '520px';
+  $('form-modal').style.width = '520px';
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
