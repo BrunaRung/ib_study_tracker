@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#1A1714">
+<title>IB Tracker</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E📚%3C/text%3E%3C/svg%3E">
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Mono:wght@400;500&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;1,9..40,300&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:#F7F5F0; --surface:#FFFFFF; --surface2:#F0EDE6; --border:#E2DDD4;
+    --text:#1A1714; --text2:#6B6560; --text3:#A09A94;
+    --green:#2D6A2D; --green-bg:#EAF3EA; --amber:#8A5A00; --amber-bg:#FDF3DC;
+    --red:#8A2020; --red-bg:#FDEAEA; --r:8px;
+  }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:'DM Sans',sans-serif; background:var(--bg); color:var(--text); min-height:100vh; }
+  button { font-family:inherit; }
+
+  /* layout */
+  .shell { display:grid; grid-template-columns:220px 1fr; grid-template-rows:56px 1fr; min-height:100vh; }
+  .topbar { grid-column:1/-1; background:var(--text); color:#fff; display:flex; align-items:center; padding:0 24px; gap:16px; position:sticky; top:0; z-index:100; }
+  .topbar h1 { font-family:'DM Serif Display',serif; font-size:18px; letter-spacing:-0.02em; font-weight:400; }
+  .tab-bar { display:flex; gap:2px; margin-left:24px; }
+  .tab-bar button { background:none; border:none; color:rgba(255,255,255,.5); font-size:13px; padding:6px 14px; border-radius:4px; cursor:pointer; transition:all .15s; white-space:nowrap; }
+  .tab-bar button.active { background:rgba(255,255,255,.12); color:#fff; }
+  .tab-bar button:hover:not(.active) { color:rgba(255,255,255,.8); }
+  .subtitle { font-size:12px; color:rgba(255,255,255,.5); font-family:'DM Mono',monospace; margin-left:auto; white-space:nowrap; }
+  .top-actions { display:flex; gap:6px; }
+  .top-btn { background:rgba(255,255,255,.1); border:1px solid rgba(255,255,255,.2); color:#fff; font-size:12px; padding:5px 12px; border-radius:6px; cursor:pointer; white-space:nowrap; }
+  .top-btn.strong { background:rgba(255,255,255,.18); border-color:rgba(255,255,255,.35); font-weight:500; }
+  .top-btn:hover { background:rgba(255,255,255,.25); }
+
+  .sidebar { background:var(--surface); border-right:1px solid var(--border); padding:20px 0; overflow-y:auto; position:sticky; top:56px; height:calc(100vh - 56px); }
+  .sidebar-label { font-size:10px; font-family:'DM Mono',monospace; letter-spacing:.1em; text-transform:uppercase; color:var(--text3); padding:0 16px 8px; }
+  .subject-btn { display:flex; align-items:center; gap:10px; width:100%; padding:9px 16px; background:none; border:none; cursor:pointer; text-align:left; font-size:13px; color:var(--text2); transition:all .1s; }
+  .subject-btn:hover { background:var(--surface2); color:var(--text); }
+  .subject-btn.active { color:var(--text); background:var(--surface2); }
+  .subject-btn .dot { width:8px; height:8px; border-radius:50%; flex-shrink:0; }
+  .subject-btn .prog { margin-left:auto; font-size:11px; font-family:'DM Mono',monospace; color:var(--text3); }
+  .sidebar-divider { border:none; border-top:1px solid var(--border); margin:12px 0; }
+
+  .main { padding:28px 32px 60px; min-width:0; }
+  .view { display:none; }
+  .view.active { display:block; }
+
+  /* overview */
+  .greeting { font-family:'DM Serif Display',serif; font-size:28px; letter-spacing:-0.02em; margin-bottom:4px; }
+  .sub-greeting { font-size:13px; color:var(--text2); margin-bottom:20px; min-height:18px; }
+  .legend { display:flex; gap:16px; margin-bottom:24px; flex-wrap:wrap; }
+  .legend-item { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--text2); }
+  .legend-dot { width:10px; height:10px; border-radius:50%; }
+  .overview-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; margin-bottom:28px; }
+  .overview-card { background:var(--surface); border:1px solid var(--border); border-radius:var(--r); padding:16px; cursor:pointer; transition:border-color .1s; }
+  .overview-card:hover { border-color:var(--text3); }
+  .overview-card .subj { font-size:12px; color:var(--text2); margin-bottom:8px; display:flex; align-items:center; gap:6px; }
+  .overview-card .cdot { width:8px; height:8px; border-radius:50%; display:inline-block; }
+  .overview-card .numbers { display:flex; gap:8px; align-items:baseline; }
+  .overview-card .big { font-family:'DM Serif Display',serif; font-size:32px; }
+  .overview-card .small { font-size:13px; color:var(--text3); }
+  .overview-card .meta { font-size:11px; color:var(--text3); margin-top:8px; font-family:'DM Mono',monospace; }
+  .status-row { display:flex; gap:4px; margin-top:10px; }
+  .status-seg { height:4px; border-radius:2px; }
+  .backup-box { font-size:12px; color:var(--text2); background:var(--surface); border:1px solid var(--border); border-radius:var(--r); padding:12px 16px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  .backup-box.warn { background:var(--amber-bg); border-color:var(--amber-bg); color:var(--amber); }
+
+  /* topics */
+  .toolbar { display:flex; gap:8px; align-items:center; margin-bottom:20px; flex-wrap:wrap; }
+  .hint { font-size:12px; color:var(--text3); }
+  .empty { color:var(--text3); font-size:13px; padding:12px 0; }
+  .subject-section { margin-bottom:40px; }
+  .subject-header { display:flex; align-items:center; gap:12px; margin-bottom:16px; padding-bottom:12px; border-bottom:1px solid var(--border); flex-wrap:wrap; }
+  .subject-header h2 { font-family:'DM Serif Display',serif; font-size:22px; letter-spacing:-0.02em; font-weight:400; }
+  .subject-header .tag { font-size:11px; font-family:'DM Mono',monospace; padding:3px 10px; border-radius:20px; background:var(--surface2); color:var(--text2); }
+  .subject-header .pct { margin-left:auto; font-size:13px; font-family:'DM Mono',monospace; color:var(--text3); }
+  .group-label { font-size:11px; font-weight:500; letter-spacing:.07em; text-transform:uppercase; color:var(--text3); font-family:'DM Mono',monospace; padding:16px 0 6px; border-bottom:1px solid var(--border); margin-bottom:8px; }
+
+  .topic-card { background:var(--surface); border:1px solid var(--border); border-radius:var(--r); margin-bottom:8px; overflow:hidden; }
+  .topic-header { display:flex; align-items:center; gap:12px; padding:12px 16px; cursor:pointer; user-select:none; transition:background .1s; }
+  .topic-header:hover { background:var(--surface2); }
+  .topic-name { font-size:14px; font-weight:500; flex:1; }
+  .topic-count { font-size:11px; color:var(--text3); font-family:'DM Mono',monospace; margin-left:8px; font-weight:400; }
+  .topic-status { display:flex; gap:4px; flex-wrap:wrap; }
+  .status-btn { font-size:11px; padding:3px 10px; border-radius:20px; border:1px solid var(--border); background:var(--surface2); color:var(--text2); cursor:pointer; font-family:'DM Mono',monospace; transition:all .15s; white-space:nowrap; }
+  .status-btn:hover { filter:brightness(.95); }
+  .status-btn.green { background:var(--green-bg); color:var(--green); border-color:var(--green-bg); }
+  .status-btn.amber { background:var(--amber-bg); color:var(--amber); border-color:var(--amber-bg); }
+  .status-btn.red { background:var(--red-bg); color:var(--red); border-color:var(--red-bg); }
+  .topic-chevron { font-size:12px; color:var(--text3); transition:transform .2s; }
+  .topic-card.open .topic-chevron { transform:rotate(90deg); }
+  .subtopics { display:none; border-top:1px solid var(--border); padding:8px 0; }
+  .topic-card.open .subtopics { display:block; }
+  .subtopic-row { display:flex; align-items:center; gap:12px; padding:8px 16px 8px 44px; cursor:pointer; transition:background .1s; }
+  .subtopic-row:hover { background:var(--surface2); }
+  .subtopic-check { width:16px; height:16px; border-radius:4px; border:1.5px solid var(--border); background:#fff; flex-shrink:0; display:flex; align-items:center; justify-content:center; transition:all .15s; }
+  .subtopic-check.checked { background:var(--text); border-color:var(--text); }
+  .subtopic-check.checked::after { content:''; width:8px; height:5px; border-left:1.5px solid #fff; border-bottom:1.5px solid #fff; transform:rotate(-45deg) translateY(-1px); }
+  .subtopic-label { font-size:13px; color:var(--text2); flex:1; }
+  .subtopic-label.checked { text-decoration:line-through; color:var(--text3); }
+
+  /* manage mode */
+  .row-tools { display:flex; gap:2px; margin-left:auto; flex-shrink:0; }
+  .icon-btn { background:none; border:none; cursor:pointer; color:var(--text3); font-size:13px; padding:3px 7px; border-radius:4px; }
+  .icon-btn:hover { background:var(--surface2); color:var(--text); }
+  .edit-input { flex:1; min-width:0; border:1px solid transparent; background:transparent; font:inherit; font-size:13px; color:var(--text); padding:5px 8px; border-radius:6px; }
+  .edit-input:hover { border-color:var(--border); }
+  .edit-input:focus { border-color:var(--text3); background:var(--bg); outline:none; }
+  .topic-input { font-weight:500; font-size:14px; }
+  .group-input { font-family:'DM Mono',monospace; font-size:11px; letter-spacing:.07em; text-transform:uppercase; }
+  .group-box { margin-bottom:22px; }
+  .group-head { display:flex; align-items:center; gap:8px; border-bottom:1px solid var(--border); padding-bottom:6px; margin-bottom:10px; }
+  .manage .topic-header { cursor:default; }
+  .manage .topic-header:hover { background:none; }
+  .manage-sub { cursor:default !important; padding-left:16px !important; gap:4px !important; }
+  .manage-sub:hover { background:none !important; }
+  .add-row { display:flex; gap:6px; align-items:flex-start; padding:8px 16px; }
+  .group-box > .add-row { padding:4px 0 0; }
+  .add-input { flex:1; border:1px dashed var(--border); border-radius:6px; padding:7px 10px; font-family:inherit; font-size:13px; background:transparent; resize:none; overflow:hidden; color:var(--text); min-height:34px; }
+  .add-input:focus { border-style:solid; border-color:var(--text3); outline:none; background:var(--bg); }
+
+  /* calendar */
+  .cal-header { display:flex; align-items:center; gap:16px; margin-bottom:24px; flex-wrap:wrap; }
+  .cal-header h2 { font-family:'DM Serif Display',serif; font-size:22px; font-weight:400; }
+  .cal-nav { display:flex; gap:4px; }
+  .cal-nav button { background:var(--surface); border:1px solid var(--border); border-radius:6px; padding:6px 12px; cursor:pointer; font-family:'DM Mono',monospace; font-size:12px; color:var(--text2); }
+  .cal-nav button:hover { background:var(--surface2); color:var(--text); }
+  .cal-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; }
+  .cal-dow { text-align:center; font-size:11px; font-family:'DM Mono',monospace; color:var(--text3); padding:4px 0 8px; }
+  .cal-cell { background:var(--surface); border:1px solid var(--border); border-radius:6px; min-height:90px; padding:8px; cursor:pointer; transition:border-color .1s; }
+  .cal-cell:hover { border-color:var(--text3); }
+  .cal-cell.today { border:2px solid var(--text); }
+  .cal-cell.other-month { opacity:.4; }
+  .cal-num { font-size:12px; font-family:'DM Mono',monospace; color:var(--text2); margin-bottom:4px; }
+  .cal-cell.today .cal-num { color:var(--text); font-weight:700; }
+  .cal-pill { font-size:10px; padding:2px 6px; border-radius:3px; margin-bottom:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .cal-pill.event-pill { background:var(--amber-bg); color:var(--amber); }
+  .cal-add { font-size:10px; color:var(--text3); margin-top:2px; }
+
+  /* modals */
+  .modal-overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,.4); z-index:200; align-items:center; justify-content:center; }
+  .modal-overlay.open { display:flex; }
+  .modal { background:var(--surface); border-radius:12px; padding:28px; width:460px; max-width:calc(100vw - 32px); max-height:85vh; overflow-y:auto; box-shadow:0 20px 60px rgba(0,0,0,.2); }
+  .modal h3 { font-family:'DM Serif Display',serif; font-size:18px; font-weight:400; margin-bottom:4px; text-transform:capitalize; }
+  .modal-date { font-size:12px; color:var(--text3); font-family:'DM Mono',monospace; margin-bottom:20px; }
+  .modal-section { margin:16px 0; }
+  .modal-section label.lbl { font-size:12px; font-weight:500; color:var(--text2); display:block; margin-bottom:6px; }
+  .modal-section textarea { width:100%; border:1px solid var(--border); border-radius:6px; padding:10px; font-family:inherit; font-size:13px; color:var(--text); resize:vertical; min-height:60px; background:var(--bg); outline:none; }
+  .field { width:100%; border:1px solid var(--border); border-radius:6px; padding:8px 10px; font:inherit; font-size:13px; background:var(--bg); color:var(--text); outline:none; }
+  .color-input { width:48px; height:34px; border:1px solid var(--border); border-radius:6px; padding:2px; background:var(--bg); cursor:pointer; }
+  .modal-actions { display:flex; gap:8px; margin-top:20px; }
+  .btn { padding:9px 20px; border-radius:6px; border:none; cursor:pointer; font-size:13px; font-weight:500; transition:all .15s; }
+  .btn-primary { background:var(--text); color:#fff; }
+  .btn-primary:hover { opacity:.85; }
+  .btn-ghost { background:var(--surface2); color:var(--text2); }
+  .btn-ghost:hover { background:var(--border); }
+  .modal-subj-header { display:flex; align-items:center; gap:8px; padding:7px 0; cursor:pointer; user-select:none; border-top:1px solid var(--border); }
+  .modal-subj-name { font-size:12px; font-weight:500; flex:1; }
+  .modal-subj-count { font-size:11px; font-family:'DM Mono',monospace; color:var(--text3); }
+  .modal-subj-chev { font-size:11px; color:var(--text3); transition:transform .2s; }
+  .modal-subj-body { display:none; padding-bottom:4px; }
+  .modal-subj-body.open { display:block; }
+  .modal-group-label { font-size:10px; font-family:'DM Mono',monospace; letter-spacing:.07em; text-transform:uppercase; color:var(--text3); padding:8px 0 3px 20px; }
+  .modal-topic-opt { display:flex; align-items:center; gap:8px; padding:6px 8px 6px 20px; border-radius:6px; cursor:pointer; font-size:13px; }
+  .modal-topic-opt:hover { background:var(--surface2); }
+  .event-tag { display:flex; align-items:center; gap:6px; background:var(--amber-bg); color:var(--amber); border-radius:6px; padding:5px 10px; font-size:12px; }
+  .event-tag button { background:none; border:none; cursor:pointer; color:var(--amber); font-size:14px; line-height:1; margin-left:auto; opacity:.6; }
+  .event-tag button:hover { opacity:1; }
+
+  .toast { position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:var(--text); color:#fff; padding:10px 20px; border-radius:8px; font-size:13px; z-index:999; opacity:0; transition:opacity .3s; pointer-events:none; }
+  .toast.show { opacity:1; }
+
+  ::-webkit-scrollbar { width:6px; height:6px; }
+  ::-webkit-scrollbar-thumb { background:var(--border); border-radius:3px; }
+
+  @media (max-width:800px) {
+    .shell { grid-template-columns:1fr; grid-template-rows:56px auto 1fr; }
+    .topbar { padding:0 12px; gap:8px; overflow-x:auto; }
+    .tab-bar { margin-left:8px; }
+    .subtitle { display:none; }
+    .sidebar { position:static; height:auto; display:block; padding:8px 0; border-right:none; border-bottom:1px solid var(--border); overflow-x:auto; }
+    .sidebar-label { display:none; }
+    #sidebar-list { display:flex; }
+    .subject-btn { width:auto; white-space:nowrap; flex-shrink:0; }
+    .subject-btn .prog { margin-left:6px; }
+    .sidebar-divider { display:none; }
+    .main { padding:20px 14px 60px; }
+    .cal-cell { min-height:64px; padding:4px; }
+    .cal-pill { font-size:9px; padding:1px 3px; }
+    .topic-header { flex-wrap:wrap; }
+    .subtopic-row { padding-left:16px; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <div class="topbar">
+    <h1>IB Tracker</h1>
+    <div class="tab-bar" id="tabs">
+      <button data-view="overview" class="active">Visão Geral</button>
+      <button data-view="topics">Tópicos</button>
+      <button data-view="calendar">Calendário</button>
+    </div>
+    <span class="subtitle" id="today-label"></span>
+    <div class="top-actions">
+      <button class="top-btn" id="btn-import" title="Carregar um backup .json">⬆ Importar</button>
+      <button class="top-btn strong" id="btn-export" title="Descarregar um backup .json">⬇ Backup</button>
+    </div>
+  </div>
+
+  <div class="sidebar">
+    <div class="sidebar-label">Disciplinas</div>
+    <div id="sidebar-list"></div>
+  </div>
+
+  <div class="main">
+    <div class="view active" id="view-overview">
+      <div class="greeting">Bom trabalho, Bruna 👋</div>
+      <div class="sub-greeting" id="next-event"></div>
+      <div class="legend">
+        <div class="legend-item"><div class="legend-dot" style="background:var(--green)"></div>Sei bem</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#F0A500"></div>A estudar</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#C0392B"></div>Não sei</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--border)"></div>Por começar</div>
+      </div>
+      <div class="overview-grid" id="overview-grid"></div>
+      <div class="backup-box" id="backup-box"></div>
+    </div>
+
+    <div class="view" id="view-topics"><div id="topics-container"></div></div>
+
+    <div class="view" id="view-calendar">
+      <div class="cal-header">
+        <h2 id="cal-month-label"></h2>
+        <div class="cal-nav">
+          <button id="cal-prev">←</button>
+          <button id="cal-today">Hoje</button>
+          <button id="cal-next">→</button>
+        </div>
+      </div>
+      <div class="cal-grid" id="cal-grid"></div>
+    </div>
+  </div>
+</div>
+
+<!-- day modal -->
+<div class="modal-overlay" id="day-overlay">
+  <div class="modal">
+    <h3 id="day-title"></h3>
+    <div class="modal-date" id="day-sub">Planeia o dia</div>
+    <div class="modal-section">
+      <label class="lbl">📌 Eventos / Testes / Trabalhos</label>
+      <div id="day-events" style="display:flex;flex-direction:column;gap:4px;margin-bottom:6px"></div>
+      <div style="display:flex;gap:6px">
+        <input class="field" id="day-event-input" type="text" placeholder="Ex: Teste de Física, Mock Math P1…">
+        <button class="btn btn-ghost" id="day-event-add" style="white-space:nowrap">+ Adicionar</button>
+      </div>
+    </div>
+    <div class="modal-section">
+      <label class="lbl">📚 O que vais estudar</label>
+      <div id="day-topics"></div>
+    </div>
+    <div class="modal-section">
+      <label class="lbl">Notas</label>
+      <textarea id="day-notes" placeholder="Notas para este dia…"></textarea>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-primary" id="day-save">Guardar</button>
+      <button class="btn btn-ghost" id="day-cancel">Cancelar</button>
+    </div>
+  </div>
+</div>
+
+<!-- generic form modal -->
+<div class="modal-overlay" id="form-overlay"><div class="modal" id="form-modal"></div></div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ═════════════════════════════════════════════════════════════════════════════
+// DEFAULT CONTENT  (ids dos subtópicos são estáveis: <topicId>_<n>)
+// ═════════════════════════════════════════════════════════════════════════════
+const T = (id, name, subs) => ({ id, name, subs: subs.map((n, i) => ({ id: id + '_' + i, name: n })) });
+const G = (id, name, topics) => ({ id, name, topics });
+const S = (id, name, color, emoji, groups) => ({ id, name, color, emoji, groups });
+
+const DEFAULT_SUBJECTS = [
+  S('port', 'Português A SL', '#B03020', '📖', [ G('port_g', '', [
+    T('po1', 'Paper 1 – Texto Não-Literário', [
+      'Publicidade e media: identificar recursos persuasivos', 'Estrutura de comentário analítico',
+      'Figuras de estilo (metáfora, ironia, anáfora, etc.)', 'Argumentação e intenção comunicativa', 'Conceito: Transformação']),
+    T('po2', 'Paper 2 – Sermão de Santo António', [
+      'Estrutura do sermão e organização argumentativa', 'Alegoria dos peixes: interpretação e função',
+      'Figuras de estilo características de Vieira', 'Temas principais (crítica social, fé, justiça)', 'Passagens e citações essenciais']),
+    T('po3', 'Paper 2 – Os Maias (Eça de Queirós)', [
+      'Personagens principais (Carlos, Ega, Maria Eduarda, Afonso)', 'Tema: decadência da sociedade portuguesa',
+      'Tema: amor e relações familiares', 'Tema: sociedade e crítica ao romantismo',
+      'Citações-chave e passagens importantes', 'Capítulos estruturantes da narrativa'])
+  ])]),
+  S('eng', 'English B HL', '#B08020', '🇬🇧', [ G('eng_g', '', [
+    T('e1', 'Paper 1 – Compreensão', ['Estrutura de resposta (responder diretamente à pergunta)', 'Técnicas de leitura rápida e localização de informação', 'Prática com past papers P1']),
+    T('e2', 'Paper 2 – Escrita', ['Estrutura de resposta para cada texto-tipo', 'Critérios de avaliação (Language, Message, Format)', 'Prática com past papers P2']),
+    T('e3', 'Listening', ['Prática com áudios de past papers', 'Técnicas de tomada de notas durante a audição'])
+  ])]),
+  S('psych', 'Psychology SL', '#B84E68', '🧠', [
+    G('psych_g0', 'Estrutura de Resposta', [
+      T('ps0', 'SAQ & ERQ', ['SAQ: 8 min · 3 parágrafos · 1 estudo · integrar 1 concept', 'ERQ: 22 min · introdução + 2 estudos + avaliação', 'Como aplicar os concepts em qualquer resposta'])]),
+    G('psych_g1', 'Concepts', [
+      T('ps1', '6 Concepts', ['Bias – viés nos estudos e na interpretação', 'Causality – correlação vs causalidade', 'Change – como o comportamento muda',
+        'Measurement – como se mede em psicologia', 'Perspective – diferentes pontos de vista teóricos', 'Responsibility – ética e responsabilidade na investigação'])]),
+    G('psych_g2', 'Content – Approaches', [
+      T('ps2', 'Biological Approach', ['Neurociência: estrutura e função cerebral', 'Genética e hereditariedade', 'Evolução e comportamento', 'Estudos-chave (Raine, Becker, etc.)']),
+      T('ps3', 'Cognitive Approach', ['Modelos cognitivos de processamento de informação', 'Memória e esquecimento', 'Pensamento e tomada de decisão', 'Estudos-chave (Loftus, Bartlett, Kahneman)']),
+      T('ps4', 'Sociocultural Approach', ['Normas sociais e influência cultural', 'Influência social e conformidade', 'Estudos-chave (Tajfel, Milgram, etc.)'])]),
+    G('psych_g3', 'Context', [
+      T('ps5', 'Health & Well-being – Addiction', ['Chemical messengers: dopamina e serotonina', 'Como os chemical messengers se ligam à addiction', 'Modelos explicativos de addiction', 'Estudos do contexto de saúde']),
+      T('ps6', 'Learning and Cognition', ['Tudo o conteúdo dado em aula', 'Estudos-chave do contexto', 'Ligar a concepts relevantes'])])
+  ]),
+  S('cs', 'Computer Science HL', '#444444', '💻', [
+    G('cs_g0', 'A – Networks', [
+      T('c1', 'A2.1 – Network Fundamentals', ['Tipos de rede (LAN, WAN, PAN, etc.)', 'Topologias de rede', 'Protocolos básicos de comunicação']),
+      T('c2', 'A2.2 – Network Architecture', ['Modelo OSI (7 camadas)', 'TCP/IP stack', 'Endereçamento IP e sub-redes', 'Network security (firewalls, encriptação)'])]),
+    G('cs_g1', 'A – Databases', [
+      T('c3', 'A3.1 – Database Fundamentals', ['Conceitos de base de dados relacional', 'DBMS e as suas funções', 'Modelos relacionais e terminologia']),
+      T('c4', 'A3.2 – Database Design', ['Diagramas entidade-relação (ER diagrams)', 'Normalização (1NF, 2NF, 3NF)']),
+      T('c5', 'A3.3 – Database Programming', ['SQL: SELECT, INSERT, UPDATE, DELETE', 'Queries com condições (WHERE, JOIN, GROUP BY)'])]),
+    G('cs_g2', 'B – Computational Thinking', [
+      T('c6', 'B1.1 – Approaches to Computational Thinking', ['Decomposição de problemas', 'Abstração e generalização', 'Reconhecimento de padrões', 'Pensamento algorítmico'])]),
+    G('cs_g3', 'B – Programming', [
+      T('c7', 'B2.1 – Programming Fundamentals (pt 1)', ['Variáveis, tipos de dados, atribuição', 'Input/Output básico', 'Estrutura de um programa']),
+      T('c8', 'B2.3 – Programming Constructs', ['Estruturas condicionais (if/else, switch)', 'Estruturas de repetição (for, while, do-while)', 'Funções e procedimentos']),
+      T('c9', 'B2.1 – Programming Fundamentals (pt 2)', ['Scope de variáveis', 'Passagem de parâmetros', 'Recursão']),
+      T('c10', 'B2.2 – Data Structures', ['Arrays (1D e 2D)', 'Linked lists', 'Stacks e queues', 'Aplicações de cada estrutura']),
+      T('c11', 'B2.4 – Programming Algorithms', ['Algoritmos de pesquisa (linear, binária)', 'Algoritmos de ordenação (bubble, selection, merge)', 'Análise de eficiência (complexidade)']),
+      T('c12', 'B2.5 – File Processing', ['Leitura e escrita de ficheiros', 'Processamento sequencial', 'Tratamento de erros em ficheiros'])]),
+    G('cs_g4', 'B – Object-Oriented Programming', [
+      T('c13', 'B3.1 – OOP: Single Class', ['Classes e objetos', 'Atributos (instância e classe)', 'Métodos (construtores, getters, setters)', 'Encapsulamento']),
+      T('c14', 'B3.2 – OOP: Multiple Classes', ['Herança e hierarquia de classes', 'Polimorfismo', 'Relações entre classes (associação, composição)'])])
+  ]),
+  S('physics', 'Physics SL', '#6B63C4', '⚛️', [
+    G('ph_g0', 'Topic A – Space, Time & Motion', [
+      T('p1', 'A.1 Kinematics', ['Deslocamento, velocidade escalar e vetorial', 'Aceleração uniforme e não-uniforme', 'Gráficos de movimento (s-t, v-t, a-t)', 'Equações de cinemática (SUVAT)']),
+      T('p2', 'A.2 Forces and Momentum', ['1ª, 2ª e 3ª leis de Newton', 'Força resultante e equilíbrio', 'Momentum linear e impulso', 'Conservação do momentum (colisões)']),
+      T('p3', 'A.3 Work, Energy and Power', ['Trabalho (W = Fd cosθ)', 'Energia cinética e potencial gravitacional', 'Conservação de energia mecânica', 'Potência e eficiência'])]),
+    G('ph_g1', 'Topic B – Particulate Nature of Matter', [
+      T('p4', 'B.1 Thermal Energy Transfers', ['Temperatura, calor e capacidade calorífica específica', 'Calor latente e mudanças de estado', 'Condução, convecção e radiação', 'Lei de Stefan-Boltzmann']),
+      T('p5', 'B.2 Greenhouse Effect', ['Radiação solar e terrestre', 'Gases de efeito de estufa e mecanismo', 'Albedo e equilíbrio radiativo', 'Consequências do aquecimento global']),
+      T('p6', 'B.3 Gas Laws', ['Lei de Boyle (pressão-volume)', 'Lei de Charles (volume-temperatura)', 'Lei de Gay-Lussac (pressão-temperatura)', 'Lei dos gases ideais (pV = nRT)', 'Modelo cinético-molecular']),
+      T('p7', 'B.5 Current and Circuits', ['Corrente elétrica, tensão e resistência', 'Lei de Ohm e resistividade', 'Circuitos em série e em paralelo', 'Potência elétrica e energia', 'FEM e resistência interna'])]),
+    G('ph_g2', 'Topic C – Wave Behaviour', [
+      T('p8', 'C.1 Simple Harmonic Motion', ['Definição e condições do MHS', 'Equações de posição, velocidade e aceleração', 'Energia no MHS (cinética ↔ potencial)', 'Pêndulo simples e sistema massa-mola']),
+      T('p9', 'C.2 Wave Model', ['Ondas transversais e longitudinais', 'Amplitude, frequência, período, comprimento de onda', 'Velocidade de onda (v = fλ)', 'Intensidade e amplitude', 'Reflexão, refração e transmissão']),
+      T('p10', 'C.3 Standing Waves and Resonance', ['Ondas estacionárias: nós e antinós', 'Harmónicos em cordas e tubos', 'Ressonância e frequência natural']),
+      T('p11', 'C.4 Doppler Effect', ['Fonte ou observador em movimento', 'Frequência observada (fórmulas)', 'Aplicações do efeito Doppler'])])
+  ]),
+  S('math', 'Math AA HL', '#5A5A5A', '📐', [ G('math_g', '', [
+    T('m1', 'Ch1 – Sequências & Séries', ['Sequências aritméticas: termo geral e soma', 'Sequências geométricas: termo geral e soma', 'Sigma notation', 'Prova por indução matemática', 'Binómio de Newton e counting principles']),
+    T('m2', 'Ch2 – Funções', ['Domínio e contradomínio', 'Funções especiais e seus gráficos', 'Classificação de funções (injetiva, sobrejetiva, bijetiva)', 'Transformações de funções (translação, reflexão, escala)']),
+    T('m3', 'Ch3 – Números Complexos', ['Forma algébrica (a + bi) e operações', 'Diagrama de Argand', 'Forma polar: módulo e argumento', 'Forma de Euler: e^(iθ)']),
+    T('m4', 'Ch4 – Diferenciação', ['Limites e continuidade', 'Definição de derivada (first principles)', 'Regra do produto, quociente e cadeia', 'Interpretação gráfica da derivada', 'Aplicações: máximos, mínimos e otimização', 'Diferenciação implícita', 'Related rates']),
+    T('m5', 'Ch5 – Estatística & Probabilidade', ['Sampling (tipos de amostragem)', 'Estatística descritiva: média, mediana, moda, desvio-padrão', 'Justificação e escolha de técnicas estatísticas', 'Correlação de Pearson', 'Regressão linear (equação e interpretação)']),
+    T('m6', 'Ch6 – Geometria & Trigonometria', ['Propriedades do espaço 3D: coordenadas e distâncias', 'Ângulos de medida (graus e radianos)', 'Razões trigonométricas e identidades fundamentais', 'Funções trigonométricas e seus gráficos', 'Equações trigonométricas'])
+  ])])
+];
+
+// ═════════════════════════════════════════════════════════════════════════════
+// STATE  (localStorage no domínio onde o site está alojado + backup em .json)
+// state = { v:3, subjects:[{id,name,color,emoji,groups:[{id,name,topics:[{id,name,subs:[{id,name}]}]}]}],
+//           progress:{[topicId]:{status,checked:{[subId]:true}}}, cal:{[YYYY-MM-DD]:{topics,notes,events}}, lastExport }
+// ═════════════════════════════════════════════════════════════════════════════
+const KEY = 'ib-tracker-v3';
+const clone = o => JSON.parse(JSON.stringify(o));
+const defaultState = () => ({ v: 3, subjects: clone(DEFAULT_SUBJECTS), progress: {}, cal: {}, lastExport: null });
+
+// formato antigo (v2): checks por índice + customSubs/customName
+function migrateV2(d) {
+  const s = defaultState();
+  s.cal = d.cal || {};
+  const old = d.topics || {};
+  s.subjects.forEach(subj => subj.groups.forEach(g => g.topics.forEach(t => {
+    const o = old[t.id]; if (!o) return;
+    if (o.customName) t.name = o.customName;
+    if (o.customSubs && o.customSubs.length) t.subs = o.customSubs.map((n, i) => ({ id: t.id + '_' + i, name: n }));
+    const checked = {};
+    Object.keys(o.checked || {}).forEach(i => { if (o.checked[i] && t.subs[i]) checked[t.subs[i].id] = true; });
+    s.progress[t.id] = { status: o.status || '', checked };
+  })));
+  return s;
+}
+function normalize(d) {
+  if (d && d.v === 3 && Array.isArray(d.subjects)) { d.progress = d.progress || {}; d.cal = d.cal || {}; return d; }
+  if (d && (d.topics || d.cal)) return migrateV2(d);
+  throw new Error('formato inválido');
+}
+function load() {
+  try { const raw = localStorage.getItem(KEY); if (raw) return normalize(JSON.parse(raw)); } catch (e) {}
+  return defaultState();
+}
+let state = load();
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); }
+  catch (e) { toast('Não consegui guardar no browser — faz um backup.'); }
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// HELPERS
+// ═════════════════════════════════════════════════════════════════════════════
+const $ = id => document.getElementById(id);
+const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+const DOW = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
+const MONTHS = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+const TODAY = new Date();
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const fmtDate = ds => new Date(ds + 'T00:00:00').toLocaleDateString('pt-PT', { weekday: 'long', day: 'numeric', month: 'long' });
+
+function h(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') e.className = v;
+    else if (k === 'style') e.style.cssText = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v);
+  }
+  kids.flat().forEach(c => { if (c != null && c !== false) e.append(c); });
+  return e;
+}
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2600);
+}
+const allTopics = s => s.groups.flatMap(g => g.topics);
+function prog(tid) { return state.progress[tid] || (state.progress[tid] = { status: '', checked: {} }); }
+function stats(s) {
+  let total = 0, done = 0, g = 0, a = 0, r = 0, topics = 0;
+  allTopics(s).forEach(t => {
+    topics++; const p = prog(t.id);
+    t.subs.forEach(x => { total++; if (p.checked[x.id]) done++; });
+    if (p.status === 'green') g++; else if (p.status === 'amber') a++; else if (p.status === 'red') r++;
+  });
+  return { total, done, g, a, r, topics, n: topics - g - a - r, pct: total ? Math.round(done / total * 100) : 0 };
+}
+function totalPct() {
+  let t = 0, d = 0; state.subjects.forEach(s => { const x = stats(s); t += x.total; d += x.done; });
+  return t ? Math.round(d / t * 100) : 0;
+}
+function findTopic(tid) {
+  for (const s of state.subjects) for (const t of allTopics(s)) if (t.id === tid) return { subj: s, topic: t };
+  return null;
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// NAVIGATION
+// ═════════════════════════════════════════════════════════════════════════════
+let view = 'overview', activeSubject = 'all', manage = false, pendingFocus = null;
+const openTopics = new Set();
+
+function showView(v) {
+  view = v;
+  document.querySelectorAll('.view').forEach(e => e.classList.toggle('active', e.id === 'view-' + v));
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.view === v));
+  refresh();
+}
+function filterSubject(id) { activeSubject = id; if (view !== 'topics') showView('topics'); else refresh(); }
+function refresh() {
+  if (activeSubject !== 'all' && !state.subjects.some(s => s.id === activeSubject)) activeSubject = 'all';
+  buildSidebar();
+  if (view === 'overview') renderOverview(); else if (view === 'topics') renderTopics(); else renderCalendar();
+}
+function buildSidebar() {
+  const sb = $('sidebar-list'); sb.innerHTML = '';
+  const btn = (id, name, color, pct) => h('button', { class: 'subject-btn' + (activeSubject === id ? ' active' : ''), onclick: () => filterSubject(id) },
+    h('span', { class: 'dot', style: `background:${color}` }), name, h('span', { class: 'prog' }, pct + '%'));
+  sb.append(btn('all', 'Todas', '#888', totalPct()), h('hr', { class: 'sidebar-divider' }));
+  state.subjects.forEach(s => sb.append(btn(s.id, s.name, s.color, stats(s).pct)));
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// OVERVIEW
+// ═════════════════════════════════════════════════════════════════════════════
+function nextEvent() {
+  const t = iso(TODAY);
+  const days = Object.keys(state.cal).filter(d => d >= t && (state.cal[d].events || []).length).sort();
+  if (!days.length) return null;
+  const d = days[0];
+  const diff = Math.round((new Date(d + 'T00:00:00') - new Date(t + 'T00:00:00')) / 864e5);
+  return { text: state.cal[d].events[0], when: diff === 0 ? 'hoje' : diff === 1 ? 'amanhã' : `em ${diff} dias` };
+}
+function renderOverview() {
+  const ne = nextEvent();
+  $('next-event').textContent = ne ? `Próximo evento: 📌 ${ne.text} — ${ne.when}` : 'Sem eventos futuros no calendário.';
+  const g = $('overview-grid'); g.innerHTML = '';
+  state.subjects.forEach(s => {
+    const st = stats(s);
+    const seg = (c, v) => h('div', { class: 'status-seg', style: `background:${c};flex:${v}` });
+    g.append(h('div', { class: 'overview-card', onclick: () => filterSubject(s.id) },
+      h('div', { class: 'subj' }, h('span', { class: 'cdot', style: `background:${s.color}` }), `${s.emoji} ${s.name}`),
+      h('div', { class: 'numbers' }, h('span', { class: 'big' }, st.pct), h('span', { class: 'small' }, '% estudado')),
+      h('div', { class: 'status-row' }, seg('var(--green)', st.g), seg('#F0A500', st.a), seg('#C0392B', st.r), seg('var(--border)', st.n || (st.topics ? 0 : 1))),
+      h('div', { class: 'meta' }, `${st.done}/${st.total} subtópicos · ${st.g} sei / ${st.a} a estudar / ${st.r} não sei`)));
+  });
+  if (!state.subjects.length) g.append(h('p', { class: 'empty' }, 'Sem disciplinas. Vai a Tópicos → Gerir conteúdo.'));
+  const box = $('backup-box'); box.innerHTML = '';
+  const days = state.lastExport ? Math.floor((Date.now() - state.lastExport) / 864e5) : null;
+  box.classList.toggle('warn', days === null || days >= 7);
+  box.append(
+    h('span', {}, days === null ? '⚠️ Ainda não fizeste nenhum backup. Os dados vivem só neste browser.'
+      : days >= 7 ? `⚠️ Último backup há ${days} dias.` : `💾 Último backup: ${new Date(state.lastExport).toLocaleDateString('pt-PT')}.`),
+    h('button', { class: 'btn btn-ghost', onclick: exportData }, '⬇ Fazer backup agora'));
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// TOPICS — view mode
+// ═════════════════════════════════════════════════════════════════════════════
+function subjectHeader(s, extra) {
+  const st = stats(s);
+  return h('div', { class: 'subject-header' }, h('span', { style: 'font-size:20px' }, s.emoji), h('h2', { style: `color:${s.color}` }, s.name),
+    h('span', { class: 'tag' }, `${st.topics} tópicos`), extra || h('span', { class: 'pct' }, `${st.pct}% completo`));
+}
+function topicCard(t) {
+  const p = prog(t.id);
+  const card = h('div', { class: 'topic-card' + (openTopics.has(t.id) ? ' open' : '') });
+  const labels = { green: '✓ Sei', amber: '~ A estudar', red: '✗ Não sei' };
+  const status = h('div', { class: 'topic-status' }, ['green', 'amber', 'red'].map(c =>
+    h('button', { class: 'status-btn' + (p.status === c ? ' ' + c : ''), onclick: e => { e.stopPropagation(); p.status = p.status === c ? '' : c; save(); refresh(); } }, labels[c])));
+  const done = t.subs.filter(x => p.checked[x.id]).length;
+  const head = h('div', { class: 'topic-header', onclick: () => { card.classList.toggle('open'); card.classList.contains('open') ? openTopics.add(t.id) : openTopics.delete(t.id); } },
+    h('span', { class: 'topic-name' }, t.name, h('span', { class: 'topic-count' }, `${done}/${t.subs.length}`)), status, h('span', { class: 'topic-chevron' }, '▶'));
+  const subs = h('div', { class: 'subtopics' }, t.subs.map(x => {
+    const ck = !!p.checked[x.id];
+    return h('div', { class: 'subtopic-row', onclick: () => { ck ? delete p.checked[x.id] : (p.checked[x.id] = true); save(); refresh(); } },
+      h('div', { class: 'subtopic-check' + (ck ? ' checked' : '') }), h('span', { class: 'subtopic-label' + (ck ? ' checked' : '') }, x.name));
+  }));
+  if (!t.subs.length) subs.append(h('div', { class: 'subtopic-row', style: 'cursor:default' }, h('span', { class: 'subtopic-label' }, 'Sem subtópicos — adiciona em "Gerir conteúdo".')));
+  card.append(head, subs);
+  return card;
+}
+function renderSubjectView(s) {
+  const sec = h('div', { class: 'subject-section' }, subjectHeader(s));
+  s.groups.forEach(g => { if (g.name) sec.append(h('div', { class: 'group-label' }, g.name)); g.topics.forEach(t => sec.append(topicCard(t))); });
+  return sec;
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// TOPICS — manage mode
+// ═════════════════════════════════════════════════════════════════════════════
+const iconBtn = (txt, title, fn) => h('button', { class: 'icon-btn', title, onclick: e => { e.stopPropagation(); fn(); } }, txt);
+function move(arr, i, d) { const j = i + d; if (j < 0 || j >= arr.length) return; [arr[i], arr[j]] = [arr[j], arr[i]]; save(); refresh(); }
+function purgeTopic(tid) {
+  delete state.progress[tid];
+  Object.values(state.cal).forEach(d => { d.topics = (d.topics || []).filter(x => x !== tid); });
+  openTopics.delete(tid);
+}
+function deleteSubject(s) {
+  if (!confirm(`Apagar "${s.name}" com todos os tópicos e progresso?`)) return;
+  allTopics(s).forEach(t => purgeTopic(t.id));
+  state.subjects = state.subjects.filter(x => x !== s);
+  save(); refresh();
+}
+function deleteGroup(s, gi) {
+  const g = s.groups[gi];
+  if (g.topics.length && !confirm(`Apagar a secção "${g.name || '(sem título)'}" e os seus ${g.topics.length} tópicos?`)) return;
+  g.topics.forEach(t => purgeTopic(t.id)); s.groups.splice(gi, 1); save(); refresh();
+}
+function deleteTopic(g, ti) {
+  const t = g.topics[ti];
+  if (!confirm(`Apagar "${t.name}" e o seu progresso?`)) return;
+  purgeTopic(t.id); g.topics.splice(ti, 1); save(); refresh();
+}
+// textarea: Enter adiciona; colar várias linhas adiciona vários itens
+function addRow(key, placeholder, onAdd) {
+  const ta = h('textarea', { class: 'add-input', rows: '1', placeholder, 'data-focus': key });
+  const go = () => { const lines = ta.value.split('\n').map(x => x.trim()).filter(Boolean); if (lines.length) onAdd(lines); };
+  ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go(); } });
+  ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; });
+  return h('div', { class: 'add-row' }, ta, h('button', { class: 'btn btn-ghost', onclick: go }, 'Adicionar'));
+}
+function topicManage(s, g, t, ti) {
+  const box = h('div', { class: 'topic-card' });
+  box.append(h('div', { class: 'topic-header' },
+    h('input', { class: 'edit-input topic-input', value: t.name, onchange: e => { const v = e.target.value.trim(); if (!v) { e.target.value = t.name; return; } t.name = v; save(); } }),
+    h('div', { class: 'row-tools' }, iconBtn('↑', 'Subir', () => move(g.topics, ti, -1)), iconBtn('↓', 'Descer', () => move(g.topics, ti, 1)), iconBtn('✕', 'Apagar tópico', () => deleteTopic(g, ti)))));
+  const body = h('div', { class: 'subtopics', style: 'display:block' });
+  t.subs.forEach((x, xi) => body.append(h('div', { class: 'subtopic-row manage-sub' },
+    h('input', { class: 'edit-input', value: x.name, onchange: e => { const v = e.target.value.trim(); if (!v) { e.target.value = x.name; return; } x.name = v; save(); } }),
+    h('div', { class: 'row-tools' }, iconBtn('↑', 'Subir', () => move(t.subs, xi, -1)), iconBtn('↓', 'Descer', () => move(t.subs, xi, 1)),
+      iconBtn('✕', 'Apagar subtópico', () => { t.subs.splice(xi, 1); delete prog(t.id).checked[x.id]; save(); refresh(); })))));
+  body.append(addRow('sub:' + t.id, '+ Novo subtópico (Enter adiciona · cola várias linhas de uma vez)', lines => {
+    lines.forEach(n => t.subs.push({ id: uid('s'), name: n })); save(); pendingFocus = 'sub:' + t.id; refresh();
+  }));
+  box.append(body);
+  return box;
+}
+function renderSubjectManage(s) {
+  const si = state.subjects.indexOf(s);
+  const tools = h('div', { class: 'row-tools' }, iconBtn('↑', 'Subir', () => move(state.subjects, si, -1)), iconBtn('↓', 'Descer', () => move(state.subjects, si, 1)),
+    iconBtn('✏️', 'Editar nome, emoji e cor', () => openSubjectModal(s)), iconBtn('🗑', 'Apagar disciplina', () => deleteSubject(s)));
+  const sec = h('div', { class: 'subject-section manage' }, subjectHeader(s, tools));
+  s.groups.forEach((g, gi) => {
+    const box = h('div', { class: 'group-box' });
+    box.append(h('div', { class: 'group-head' },
+      h('input', { class: 'edit-input group-input', value: g.name, placeholder: 'Nome da secção (opcional)', onchange: e => { g.name = e.target.value.trim(); save(); } }),
+      h('div', { class: 'row-tools' }, iconBtn('↑', 'Subir secção', () => move(s.groups, gi, -1)), iconBtn('↓', 'Descer secção', () => move(s.groups, gi, 1)), iconBtn('✕', 'Apagar secção', () => deleteGroup(s, gi)))));
+    g.topics.forEach((t, ti) => box.append(topicManage(s, g, t, ti)));
+    box.append(addRow('topic:' + g.id, '+ Novo tópico (ex: B.4 Nome do tópico)', lines => {
+      let last; lines.forEach(n => { last = { id: uid('t'), name: n, subs: [] }; g.topics.push(last); openTopics.add(last.id); });
+      save(); pendingFocus = 'sub:' + last.id; refresh();
+    }));
+    sec.append(box);
+  });
+  sec.append(addRow('group:' + s.id, '+ Nova secção (agrupa tópicos, ex: "Topic D – Fields")', lines => {
+    let last; lines.forEach(n => { last = { id: uid('g'), name: n, topics: [] }; s.groups.push(last); });
+    save(); pendingFocus = 'topic:' + last.id; refresh();
+  }));
+  return sec;
+}
+function renderTopics() {
+  const c = $('topics-container'); c.innerHTML = '';
+  c.append(h('div', { class: 'toolbar' },
+    h('button', { class: 'btn ' + (manage ? 'btn-primary' : 'btn-ghost'), onclick: () => { manage = !manage; renderTopics(); } }, manage ? '✓ Concluir edição' : '✏️ Gerir conteúdo'),
+    manage && h('button', { class: 'btn btn-ghost', onclick: () => openSubjectModal(null) }, '+ Nova disciplina'),
+    manage && h('span', { class: 'hint' }, 'Edita os nomes diretamente. Os checks mantêm-se ao renomear ou reordenar.')));
+  const list = activeSubject === 'all' ? state.subjects : state.subjects.filter(s => s.id === activeSubject);
+  list.forEach(s => c.append(manage ? renderSubjectManage(s) : renderSubjectView(s)));
+  if (!list.length) c.append(h('p', { class: 'empty' }, 'Sem disciplinas. Carrega em "Gerir conteúdo" → "+ Nova disciplina".'));
+  if (pendingFocus) { const el = c.querySelector(`[data-focus="${pendingFocus}"]`); if (el) el.focus(); pendingFocus = null; }
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// FORM MODAL (disciplinas)
+// ═════════════════════════════════════════════════════════════════════════════
+const field = (label, input) => h('div', { class: 'modal-section' }, h('label', { class: 'lbl' }, label), input);
+function closeForm() { $('form-overlay').classList.remove('open'); }
+function showForm(title, fields, onSave) {
+  const m = $('form-modal'); m.innerHTML = '';
+  m.append(h('h3', {}, title), ...fields, h('div', { class: 'modal-actions' },
+    h('button', { class: 'btn btn-primary', onclick: () => { if (onSave() !== false) closeForm(); } }, 'Guardar'),
+    h('button', { class: 'btn btn-ghost', onclick: closeForm }, 'Cancelar')));
+  $('form-overlay').classList.add('open');
+}
+function openSubjectModal(s) {
+  const name = h('input', { class: 'field', value: s ? s.name : '', placeholder: 'Ex: Chemistry HL' });
+  const emoji = h('input', { class: 'field', value: s ? s.emoji : '📚', maxlength: '4', style: 'width:80px' });
+  const color = h('input', { type: 'color', class: 'color-input', value: s ? s.color : '#6B63C4' });
+  showForm(s ? 'Editar disciplina' : 'Nova disciplina', [field('Nome', name), field('Emoji', emoji), field('Cor', color)], () => {
+    const n = name.value.trim(); if (!n) { name.focus(); return false; }
+    if (s) { s.name = n; s.emoji = emoji.value.trim() || '📚'; s.color = color.value; }
+    else {
+      const ns = { id: uid('subj'), name: n, emoji: emoji.value.trim() || '📚', color: color.value, groups: [{ id: uid('g'), name: '', topics: [] }] };
+      state.subjects.push(ns); activeSubject = ns.id;
+    }
+    save(); refresh();
+  });
+  name.focus();
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// CALENDAR
+// ═════════════════════════════════════════════════════════════════════════════
+let calYear = TODAY.getFullYear(), calMonth = TODAY.getMonth();
+function renderCalendar() {
+  $('cal-month-label').textContent = `${MONTHS[calMonth]} ${calYear}`;
+  const grid = $('cal-grid'); grid.innerHTML = '';
+  DOW.forEach(d => grid.append(h('div', { class: 'cal-dow' }, d)));
+  const startDow = (new Date(calYear, calMonth, 1).getDay() + 6) % 7;
+  const dim = new Date(calYear, calMonth + 1, 0).getDate();
+  const cells = Math.ceil((startDow + dim) / 7) * 7;
+  for (let i = 0; i < cells; i++) {
+    const date = new Date(calYear, calMonth, i - startDow + 1);
+    const ds = iso(date), other = date.getMonth() !== calMonth;
+    const day = state.cal[ds] || {};
+    const cell = h('div', { class: 'cal-cell' + (other ? ' other-month' : '') + (ds === iso(TODAY) ? ' today' : ''), onclick: () => openDay(ds) },
+      h('div', { class: 'cal-num' }, date.getDate()));
+    (day.events || []).forEach(ev => cell.append(h('div', { class: 'cal-pill event-pill' }, '📌 ' + ev)));
+    const tids = (day.topics || []).filter(findTopic);
+    tids.slice(0, 3).forEach(tid => { const f = findTopic(tid); cell.append(h('div', { class: 'cal-pill', style: `background:${f.subj.color}18;color:${f.subj.color}` }, f.topic.name.split('–')[0].trim())); });
+    if (tids.length > 3) cell.append(h('div', { class: 'cal-add' }, `+${tids.length - 3} mais`));
+    if (!other) cell.append(h('div', { class: 'cal-add' }, tids.length || (day.events || []).length ? '✏️ editar' : '+ adicionar'));
+    grid.append(cell);
+  }
+}
+function calNav(dir) {
+  if (dir === 0) { calYear = TODAY.getFullYear(); calMonth = TODAY.getMonth(); }
+  else { calMonth += dir; if (calMonth > 11) { calMonth = 0; calYear++; } if (calMonth < 0) { calMonth = 11; calYear--; } }
+  renderCalendar();
+}
+
+let dayDate = null, dayEvents = [];
+function renderDayEvents() {
+  const el = $('day-events'); el.innerHTML = '';
+  dayEvents.forEach((ev, i) => el.append(h('div', { class: 'event-tag' }, h('span', {}, '📌 ' + ev), h('button', { onclick: () => { dayEvents.splice(i, 1); renderDayEvents(); } }, '×'))));
+}
+function addDayEvent() {
+  const inp = $('day-event-input'), v = inp.value.trim(); if (!v) return;
+  dayEvents.push(v); inp.value = ''; renderDayEvents();
+}
+function openDay(ds) {
+  dayDate = ds;
+  const day = state.cal[ds] || { topics: [], notes: '', events: [] };
+  $('day-title').textContent = fmtDate(ds);
+  $('day-notes').value = day.notes || '';
+  dayEvents = [...(day.events || [])]; renderDayEvents();
+  const list = $('day-topics'); list.innerHTML = '';
+  state.subjects.forEach(s => {
+    const sel = allTopics(s).filter(t => (day.topics || []).includes(t.id)).length;
+    const body = h('div', { class: 'modal-subj-body' + (sel ? ' open' : '') });
+    s.groups.forEach(g => {
+      if (g.name) body.append(h('div', { class: 'modal-group-label' }, g.name));
+      g.topics.forEach(t => body.append(h('label', { class: 'modal-topic-opt' }, h('input', { type: 'checkbox', 'data-tid': t.id, checked: (day.topics || []).includes(t.id) }), t.name)));
+    });
+    const chev = h('span', { class: 'modal-subj-chev', style: sel ? 'transform:rotate(90deg)' : '' }, '▶');
+    const head = h('div', { class: 'modal-subj-header', onclick: () => { const o = body.classList.toggle('open'); chev.style.transform = o ? 'rotate(90deg)' : ''; } },
+      h('span', { style: 'font-size:15px' }, s.emoji), h('span', { class: 'modal-subj-name' }, s.name),
+      sel ? h('span', { class: 'modal-subj-count', style: `color:${s.color}` }, `${sel} sel.`) : null, chev);
+    list.append(h('div', {}, head, body));
+  });
+  $('day-overlay').classList.add('open');
+}
+function closeDay() { $('day-overlay').classList.remove('open'); dayDate = null; }
+function saveDay() {
+  if (!dayDate) return;
+  const topics = [...document.querySelectorAll('#day-topics input[type=checkbox]')].filter(c => c.checked).map(c => c.dataset.tid);
+  const notes = $('day-notes').value.trim();
+  if (!topics.length && !notes && !dayEvents.length) delete state.cal[dayDate];
+  else state.cal[dayDate] = { topics, notes, events: [...dayEvents] };
+  save(); closeDay(); refresh();
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// BACKUP / IMPORT
+// ═════════════════════════════════════════════════════════════════════════════
+function exportData() {
+  state.lastExport = Date.now(); save();
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const a = h('a', { href: URL.createObjectURL(blob), download: `ib-tracker-backup-${iso(new Date())}.json` });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  refresh(); toast('Backup descarregado ✓');
+}
+function importData() {
+  const inp = h('input', { type: 'file', accept: '.json,application/json' });
+  inp.addEventListener('change', () => {
+    const f = inp.files[0]; if (!f) return;
+    const r = new FileReader();
+    r.onload = () => {
+      try {
+        const next = normalize(JSON.parse(r.result));
+        if (!confirm('Isto substitui os dados atuais neste browser. Continuar?')) return;
+        state = next; save(); refresh(); toast('Dados importados ✓');
+      } catch (e) { alert('Ficheiro inválido. Usa um backup .json exportado por esta app.'); }
+    };
+    r.readAsText(f);
+  });
+  inp.click();
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// INIT
+// ═════════════════════════════════════════════════════════════════════════════
+document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => showView(b.dataset.view)));
+$('btn-import').addEventListener('click', importData);
+$('btn-export').addEventListener('click', exportData);
+$('cal-prev').addEventListener('click', () => calNav(-1));
+$('cal-next').addEventListener('click', () => calNav(1));
+$('cal-today').addEventListener('click', () => calNav(0));
+$('day-event-add').addEventListener('click', addDayEvent);
+$('day-event-input').addEventListener('keydown', e => { if (e.key === 'Enter') addDayEvent(); });
+$('day-save').addEventListener('click', saveDay);
+$('day-cancel').addEventListener('click', closeDay);
+$('day-overlay').addEventListener('click', e => { if (e.target === $('day-overlay')) closeDay(); });
+$('form-overlay').addEventListener('click', e => { if (e.target === $('form-overlay')) closeForm(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeDay(); closeForm(); } });
+$('today-label').textContent = TODAY.toLocaleDateString('pt-PT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+refresh();
+</script>
+</body>
+</html>
