@@ -462,11 +462,14 @@ const SB_URL = 'https://uwlrkyxuyehggyvrbyle.supabase.co';
 const MAIN_EMAILS = ['main@ibtracker.app'];   // contas que começam com as disciplinas originais da Bruna (só na 1ª vez)
 const SB_KEY = 'sb_publishable_g6jlcWU9oDgrij1WPDjBig_ZidrHzbj';
 const sb = (SB_URL && SB_KEY && window.supabase) ? window.supabase.createClient(SB_URL, SB_KEY) : null;
-let cloudUser = null, pushTimer = null, dirty = false, lastRemote = null;
+let cloudUser = null, pushTimer = null, dirty = false, lastRemote = null, authToken = null, errShown = false;
+const DKEY = () => 'ib-dirty-' + (cloudUser && cloudUser.id);
+const setDirty = v => { dirty = v; try { v ? localStorage.setItem(DKEY(), '1') : localStorage.removeItem(DKEY()); } catch (e) {} };
+const ts = x => new Date(x).getTime();
 function setSync(t) { const el = $('sync-status'); if (el) { el.style.display = sb && cloudUser ? '' : 'none'; el.textContent = t; } }
 function schedulePush() {
   if (!sb || !cloudUser) return;
-  dirty = true; setSync('☁ a guardar…');
+  setDirty(true); setSync('☁ a guardar…');
   clearTimeout(pushTimer); pushTimer = setTimeout(pushNow, 800);
 }
 async function pushNow() {
@@ -474,15 +477,28 @@ async function pushNow() {
   clearTimeout(pushTimer);
   const now = new Date().toISOString();
   const { error } = await sb.from('user_data').upsert({ user_id: cloudUser.id, data: state, updated_at: now });
-  if (error) { setSync('⚠ sem ligação'); pushTimer = setTimeout(pushNow, 5000); return; }
-  dirty = false; lastRemote = now; setSync('☁ guardado');
+  if (error) {
+    console.error('Supabase upsert:', error); setSync('⚠ erro: ' + (error.message || 'sem ligação').slice(0, 60));
+    if (!errShown) { errShown = true; toast('Não consegui guardar na cloud: ' + (error.message || 'erro')); }
+    pushTimer = setTimeout(pushNow, 5000); return;
+  }
+  setDirty(false); lastRemote = now; errShown = false; setSync('☁ guardado');
+}
+// envio garantido ao fechar/trocar de página (fetch keepalive)
+function flushBeacon() {
+  if (!sb || !cloudUser || !dirty || !authToken) return;
+  try {
+    fetch(SB_URL + '/rest/v1/user_data?on_conflict=user_id', { method: 'POST', keepalive: true,
+      headers: { apikey: SB_KEY, Authorization: 'Bearer ' + authToken, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify({ user_id: cloudUser.id, data: state, updated_at: new Date().toISOString() }) }).then(r => { if (r.ok) setDirty(false); });
+  } catch (e) {}
 }
 async function pullRemote(force) {
   if (!sb || !cloudUser || (dirty && !force)) return;
   const { data, error } = await sb.from('user_data').select('data,updated_at').eq('user_id', cloudUser.id).maybeSingle();
-  if (error) { setSync('⚠ sem ligação'); return; }
-  if (!data) { dirty = true; await pushNow(); return; }   // conta nova: sobe o que há localmente
-  if (data.updated_at === lastRemote) { setSync('☁ guardado'); return; }
+  if (error) { console.error('Supabase select:', error); setSync('⚠ erro: ' + (error.message || 'sem ligação').slice(0, 60)); return; }
+  if (!data) { setDirty(true); await pushNow(); return; }   // conta nova: sobe o que há localmente
+  if (lastRemote && ts(data.updated_at) === ts(lastRemote)) { setSync('☁ guardado'); return; }
   try { state = normalize(data.data); lastRemote = data.updated_at; localStorage.setItem(KEY, JSON.stringify(state)); refresh(); setSync('☁ guardado'); }
   catch (e) { setSync('⚠ dados inválidos'); }
 }
@@ -493,7 +509,9 @@ async function startSession(user) {
   let local = null; try { const r = localStorage.getItem(KEY); if (r) local = normalize(JSON.parse(r)); } catch (e) {}
   state = local || defaultState();
   lastRemote = null; setSync('☁ a sincronizar…');
-  await pullRemote(true);
+  let pending = false; try { pending = !!localStorage.getItem(DKEY()); } catch (e) {}
+  if (pending && local) { dirty = true; await pushNow(); }   // alterações locais por enviar têm prioridade
+  else await pullRemote(true);
   if (!state.subjects.length && !state.seeded && MAIN_EMAILS.includes((user.email || '').toLowerCase())) {
     state = defaultState(); state.seeded = true;
     state.subjects = tagSubjects({ subjects: clone(DEFAULT_SUBJECTS) }).subjects;
@@ -515,6 +533,7 @@ async function authSubmit() {
   if (!email || !password) return authMsg('Preenche o email e a password.');
   const r = await sb.auth.signInWithPassword({ email, password });
   if (r.error) return authMsg(authErr(r.error));
+  authToken = r.data.session.access_token;
   startSession(r.data.session.user);
 }
 async function logout() {
@@ -526,9 +545,11 @@ async function initCloud() {
   if (!sb) return;
   $('auth-form').addEventListener('submit', e => { e.preventDefault(); authSubmit(); });
   $('btn-logout').addEventListener('click', logout);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) pushNow(); else pullRemote(false); });
-  window.addEventListener('pagehide', pushNow);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { flushBeacon(); pushNow(); } else pullRemote(false); });
+  window.addEventListener('pagehide', flushBeacon);
+  sb.auth.onAuthStateChange((_e, sess) => { authToken = sess ? sess.access_token : null; });
   const { data } = await sb.auth.getSession();
+  authToken = data.session ? data.session.access_token : null;
   if (data.session) startSession(data.session.user); else $('auth-overlay').classList.add('open');
 }
 
